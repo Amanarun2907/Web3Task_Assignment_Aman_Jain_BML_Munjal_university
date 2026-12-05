@@ -1,0 +1,65 @@
+{
+  "model_name": "EdgeCTCSpeechModel",
+  "zero_pretrained_weights": true,
+  "stack": "PyTorch + torchaudio (from scratch)",
+  "downsample_factor": 4,
+  "parameters": {
+    "conv_frontend": 192832,
+    "bi_gru_encoder": 771840,
+    "ctc_head": 9949,
+    "total": 974621
+  },
+  "approx_fp32_mb": 3.72,
+  "feature_extraction": {
+    "sample_rate_hz": 16000,
+    "n_fft": 400,
+    "hop_length": 160,
+    "frame_step_ms": 10.0,
+    "n_mels": 80,
+    "normalization": "Per-utterance Log-Mel z-score"
+  },
+  "layers": [
+    {
+      "stage": "Input Log-Mel",
+      "module": "MelSpectrogramExtractor",
+      "output_shape": "[batch, T_in, 80]",
+      "stride": 1,
+      "notes": "10ms frame hop (100 frames/sec)"
+    },
+    {
+      "stage": "Conv1d Downsampler 1",
+      "module": "Conv1d(80 -> 96, k=5, s=2, p=2) + BN + GELU",
+      "output_shape": "[batch, 96, ceil(T_in / 2)]",
+      "stride": 2,
+      "notes": "2x temporal reduction (20ms/frame)"
+    },
+    {
+      "stage": "Conv1d Downsampler 2",
+      "module": "Conv1d(96 -> 160, k=5, s=2, p=2) + BN + GELU",
+      "output_shape": "[batch, 160, ceil(T_in / 4)]",
+      "stride": 2,
+      "notes": "4x cumulative temporal reduction (40ms/frame)"
+    },
+    {
+      "stage": "Conv1d Context",
+      "module": "Conv1d(160 -> 160, k=3, s=1, p=1) + BN + GELU",
+      "output_shape": "[batch, 160, T_out]",
+      "stride": 1,
+      "notes": "Local acoustic context refinement"
+    },
+    {
+      "stage": "Packed Bi-GRU Encoder",
+      "module": "GRU(160 -> 160x2, layers=2, bidir=True)",
+      "output_shape": "[batch, T_out, 320]",
+      "stride": 1,
+      "notes": "pack_padded_sequence prevents padding contamination"
+    },
+    {
+      "stage": "CTC Projection & LogSoftmax",
+      "module": "LayerNorm(320) -> Linear(320, 29)",
+      "output_shape": "[T_out, batch, 29]",
+      "stride": 1,
+      "notes": "log_softmax(dim=-1) -> nn.CTCLoss(blank=0)"
+    }
+  ]
+}
